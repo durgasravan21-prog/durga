@@ -10,25 +10,25 @@ interface QRScannerProps {
 
 export function QRScanner({ onScan, isScanning }: QRScannerProps) {
   const [active, setActive] = useState(true);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
   
   useEffect(() => {
     if (!active) return;
     
     let isMounted = true;
-    let scanner: any = null;
     
     const init = async () => {
       if (!document.getElementById("qr-reader")) return;
       if (!isMounted) return;
       
       try {
-        scanner = new Html5QrcodeScanner(
-          "qr-reader",
-          { fps: 10, qrbox: { width: 250, height: 250 }, rememberLastUsedCamera: true },
-          /* verbose= */ false
-        );
+        if (!scannerRef.current) {
+          scannerRef.current = new Html5Qrcode("qr-reader");
+        }
         
-        scanner.render(
+        await scannerRef.current.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
           (decodedText: string) => {
             if (!isScanning) {
               onScan(decodedText);
@@ -48,10 +48,8 @@ export function QRScanner({ onScan, isScanning }: QRScannerProps) {
     return () => {
       isMounted = false;
       clearTimeout(timer);
-      if (scanner) {
-        try {
-          scanner.clear();
-        } catch (e) {}
+      if (scannerRef.current && scannerRef.current.isScanning) {
+        scannerRef.current.stop().catch(console.error);
       }
     };
   }, [active, onScan, isScanning]);

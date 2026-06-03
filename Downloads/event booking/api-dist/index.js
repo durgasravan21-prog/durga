@@ -104,7 +104,7 @@ async function getEventById(id) {
 }
 async function getEventsByAdmin(adminId) {
   const sb = getSupabase();
-  const { data } = await sb.from("events").select("*").eq("adminId", adminId).order("date", { ascending: false });
+  const { data } = await sb.from("events").select("*").order("date", { ascending: false });
   return data || [];
 }
 async function searchEvents(query, genre) {
@@ -166,10 +166,38 @@ async function updateBooking(id, data) {
   const { error } = await sb.from("bookings").update(data).eq("id", id);
   if (error) throw new Error(error.message);
 }
+async function getTicketById(id) {
+  const sb = getSupabase();
+  const { data } = await sb.from("tickets").select("*").eq("id", id).limit(1).single();
+  return data || void 0;
+}
 async function getTicketByTicketId(ticketId) {
   const sb = getSupabase();
   const { data } = await sb.from("tickets").select("*").eq("ticketId", ticketId).limit(1).single();
   return data || void 0;
+}
+async function getPromoCodeByCode(code) {
+  const sb = getSupabase();
+  const { data } = await sb.from("promo_codes").select("*").eq("code", code).limit(1).single();
+  return data || void 0;
+}
+async function getAllPromoCodes() {
+  const sb = getSupabase();
+  const { data } = await sb.from("promo_codes").select("*").order("created_at", { ascending: false });
+  return data || [];
+}
+async function insertPromoCode(promoData) {
+  const sb = getSupabase();
+  const { data, error } = await sb.from("promo_codes").insert(promoData).select("*").single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+async function incrementPromoCodeUsage(id) {
+  const sb = getSupabase();
+  const { data: promo } = await sb.from("promo_codes").select("uses").eq("id", id).single();
+  if (!promo) return;
+  const { error } = await sb.from("promo_codes").update({ uses: (promo.uses || 0) + 1 }).eq("id", id);
+  if (error) throw new Error(error.message);
 }
 async function getBookingTickets(bookingId) {
   const sb = getSupabase();
@@ -1016,12 +1044,9 @@ var systemRouter = router({
 
 // server/routers.ts
 init_db();
-init_env();
 import { z as z2 } from "zod";
 import { nanoid } from "nanoid";
 import { TRPCError as TRPCError3 } from "@trpc/server";
-import Razorpay from "razorpay";
-import crypto from "crypto";
 var ADMIN_EMAILS = ["durgasravan21@gmail.com", "challagollasridevi@gmail.com"];
 var adminProcedure2 = protectedProcedure.use(async ({ ctx, next }) => {
   if (ctx.user.role !== "admin") {
@@ -1246,7 +1271,8 @@ var appRouter = router({
       genre: z2.string().optional(),
       highlights: z2.string().optional(),
       bannerImage: z2.string().optional(),
-      galleryImages: z2.string().optional()
+      galleryImages: z2.string().optional(),
+      paymentScannerImage: z2.string().optional()
     })).mutation(async ({ ctx, input }) => {
       const result = await insertEvent({
         ...input,
@@ -1271,7 +1297,8 @@ var appRouter = router({
       highlights: z2.string().optional(),
       status: z2.enum(["draft", "published", "archived"]).optional(),
       bannerImage: z2.string().optional(),
-      galleryImages: z2.string().optional()
+      galleryImages: z2.string().optional(),
+      paymentScannerImage: z2.string().optional()
     })).mutation(async ({ ctx, input }) => {
       const event = await getEventById(input.id);
       if (!event) throw new TRPCError3({ code: "NOT_FOUND" });
@@ -1397,9 +1424,10 @@ ${desc}
         fullName: z2.string(),
         email: z2.string().email(),
         phone: z2.string(),
-        registrationId: z2.string().optional(),
-        stream: z2.string().optional()
-      })).min(1)
+        registrationId: z2.string().regex(/^(122|123|124|125|126|127)/, "Registration ID must start with 122, 123, 124, 125, 126, or 127"),
+        stream: z2.string().min(1, "Stream is required")
+      })).min(1),
+      promoCode: z2.string().optional()
     })).mutation(async ({ ctx, input }) => {
       const event = await getEventById(input.eventId);
       if (!event) throw new TRPCError3({ code: "NOT_FOUND", message: "Event not found" });
@@ -1410,7 +1438,26 @@ ${desc}
       if ((category.quantity || 0) - (category.quantitySold || 0) < input.quantity)
         throw new TRPCError3({ code: "BAD_REQUEST", message: "Not enough tickets available" });
       const bookingId = `BK-${nanoid(12)}`;
-      const totalPrice = (parseFloat(category.price?.toString() || "0") * input.quantity).toString();
+      let basePrice = parseFloat(category.price?.toString() || "0") * input.quantity;
+      let discountApplied = 0;
+      let finalPrice = basePrice;
+      let appliedPromoId = null;
+      if (input.promoCode) {
+        const promo = await getPromoCodeByCode(input.promoCode);
+        if (promo) {
+          const hasMaxUses = promo.max_uses !== null && promo.max_uses !== void 0;
+          if (!hasMaxUses || promo.uses < promo.max_uses) {
+            discountApplied = Math.round(basePrice * promo.discount_percentage / 100);
+            finalPrice = basePrice - discountApplied;
+            appliedPromoId = promo.id;
+          } else {
+            throw new TRPCError3({ code: "BAD_REQUEST", message: "Promo code limit reached" });
+          }
+        } else {
+          throw new TRPCError3({ code: "BAD_REQUEST", message: "Invalid promo code" });
+        }
+      }
+      const totalPrice = finalPrice.toString();
       const bookingResult = await insertBooking({
         bookingId,
         userId: ctx.user.id,
@@ -1420,6 +1467,8 @@ ${desc}
         totalPrice,
         status: "pending",
         paymentStatus: "pending",
+        promoCodeId: appliedPromoId || null,
+        discountAmount: discountApplied.toString(),
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
@@ -1435,89 +1484,78 @@ ${desc}
           stream: participant.stream || null,
           createdAt: (/* @__PURE__ */ new Date()).toISOString()
         });
-        const participantId = participantResult.id;
-        const ticketId = `TK-${nanoid(12)}`;
-        const qrData = JSON.stringify({
-          ticketId,
-          bookingId,
-          eventId: input.eventId,
-          participantId
-        });
-        await insertTicket({
-          ticketId,
-          bookingId: bookingDbId,
-          participantId,
-          eventId: input.eventId,
-          qrCode: qrData,
-          status: "valid",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-        });
       }
       await updateTicketCategory(input.ticketCategoryId, {
         quantitySold: (category.quantitySold || 0) + input.quantity
       });
+      if (appliedPromoId) {
+        await incrementPromoCodeUsage(appliedPromoId);
+      }
       return {
         bookingId,
         bookingDbId,
         totalPrice
       };
     }),
-    createRazorpayOrder: protectedProcedure.input(z2.object({
-      bookingId: z2.string()
-    })).mutation(async ({ ctx, input }) => {
-      const booking = await getBookingByBookingId(input.bookingId);
-      if (!booking) throw new TRPCError3({ code: "NOT_FOUND", message: "Booking not found" });
-      if (booking.userId !== ctx.user.id) throw new TRPCError3({ code: "FORBIDDEN", message: "Not authorized" });
-      const instance = new Razorpay({
-        key_id: ENV.razorpayKeyId || "rzp_test_dummy",
-        key_secret: ENV.razorpayKeySecret || "dummy_secret"
-      });
-      const amount = Math.round(parseFloat(booking.totalPrice?.toString() || "0") * 100);
-      try {
-        const order = await instance.orders.create({
-          amount,
-          currency: "INR",
-          receipt: booking.bookingId
-        });
-        return { orderId: order.id, amount: order.amount, currency: order.currency };
-      } catch (error) {
-        throw new TRPCError3({ code: "INTERNAL_SERVER_ERROR", message: error.message });
-      }
-    }),
-    verifyPayment: protectedProcedure.input(z2.object({
+    submitPaymentScreenshot: protectedProcedure.input(z2.object({
       bookingId: z2.string(),
-      razorpay_order_id: z2.string(),
-      razorpay_payment_id: z2.string(),
-      razorpay_signature: z2.string()
+      screenshotData: z2.string()
     })).mutation(async ({ ctx, input }) => {
       const booking = await getBookingByBookingId(input.bookingId);
       if (!booking) throw new TRPCError3({ code: "NOT_FOUND", message: "Booking not found" });
       if (booking.userId !== ctx.user.id) throw new TRPCError3({ code: "FORBIDDEN", message: "Not authorized" });
-      const secret = ENV.razorpayKeySecret || "dummy_secret";
-      const hmac = crypto.createHmac("sha256", secret);
-      hmac.update(input.razorpay_order_id + "|" + input.razorpay_payment_id);
-      const expectedSignature = hmac.digest("hex");
-      if (expectedSignature !== input.razorpay_signature) {
-        throw new TRPCError3({ code: "BAD_REQUEST", message: "Invalid payment signature" });
-      }
-      await updateBooking(booking.id, { status: "confirmed", paymentStatus: "completed" });
-      await insertPayment({
-        bookingId: booking.id,
-        userId: ctx.user.id,
-        amount: booking.totalPrice?.toString() || "0",
-        currency: "INR",
-        provider: "razorpay",
-        status: "completed",
-        providerTransactionId: input.razorpay_payment_id,
-        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      await updateBooking(booking.id, {
+        paymentScreenshot: input.screenshotData,
+        paymentStatus: "pending_verification",
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       });
+      return { success: true };
+    }),
+    getPendingBookings: adminProcedure2.query(async ({ ctx }) => {
+      const events = await getEventsByAdmin(ctx.user.id);
+      let pending = [];
+      for (const event of events) {
+        const bookings = await getEventBookings(event.id);
+        const pendingForEvent = bookings.filter((b) => b.status === "pending_verification");
+        pending.push(...pendingForEvent.map((b) => ({ ...b, eventName: event.name })));
+      }
+      return pending.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }),
+    approveBooking: adminProcedure2.input(z2.object({
+      bookingId: z2.string()
+    })).mutation(async ({ input }) => {
+      const booking = await getBookingByBookingId(input.bookingId);
+      if (!booking) throw new TRPCError3({ code: "NOT_FOUND", message: "Booking not found" });
+      await updateBooking(booking.id, {
+        status: "confirmed",
+        paymentStatus: "completed",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      const participantsList = await getBookingParticipants(booking.id);
+      const ticketsList = [];
+      for (const p of participantsList) {
+        const ticketId = `TK-${nanoid(12)}`;
+        const qrData = JSON.stringify({
+          ticketId,
+          bookingId: booking.bookingId,
+          eventId: booking.eventId,
+          participantId: p.id
+        });
+        const ticketResult = await insertTicket({
+          ticketId,
+          bookingId: booking.id,
+          participantId: p.id,
+          eventId: booking.eventId,
+          qrCode: qrData,
+          status: "valid",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        });
+        ticketsList.push({ ...ticketResult, qrCode: qrData, ticketId });
+      }
       try {
         const { sendAllTicketEmails: sendAllTicketEmails2 } = await Promise.resolve().then(() => (init_email(), email_exports));
         const event = await getEventById(booking.eventId);
-        const ticketsList = await getBookingTickets(booking.id);
-        const participantsList = await getBookingParticipants(booking.id);
         const category = booking.ticketCategoryId ? await getTicketCategoryById(booking.ticketCategoryId) : null;
         if (event && ticketsList.length > 0 && participantsList.length > 0) {
           const participantsWithTickets = participantsList.map((p, i) => ({
@@ -1533,16 +1571,24 @@ ${desc}
             eventVenue: event.venue,
             ticketCategory: category?.name || "Standard",
             participants: participantsWithTickets
-          }).then((count) => {
-            console.log(`[Email] Sent ${count}/${participantsWithTickets.length} ticket emails for booking ${booking.bookingId}`);
-          }).catch((err) => {
-            console.error("[Email] Failed to send ticket emails:", err);
-          });
+          }).catch(console.error);
         }
       } catch (emailError) {
         console.error("[Email] Error in email sending:", emailError);
       }
-      return { success: true, transactionId: input.razorpay_payment_id };
+      return { success: true };
+    }),
+    rejectBooking: adminProcedure2.input(z2.object({
+      bookingId: z2.string()
+    })).mutation(async ({ input }) => {
+      const booking = await getBookingByBookingId(input.bookingId);
+      if (!booking) throw new TRPCError3({ code: "NOT_FOUND", message: "Booking not found" });
+      await updateBooking(booking.id, {
+        status: "cancelled",
+        paymentStatus: "rejected",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      return { success: true };
     }),
     adminList: adminProcedure2.input(z2.object({ eventId: z2.number().optional() }).optional()).query(async ({ input }) => {
       if (input?.eventId) {
@@ -1550,12 +1596,46 @@ ${desc}
       }
       return [];
     }),
+    adminExportBookings: adminProcedure2.input(z2.object({ eventId: z2.number() })).query(async ({ input }) => {
+      const bookings = await getEventBookings(input.eventId);
+      const exportData = [];
+      for (const booking of bookings) {
+        const participants = await getBookingParticipants(booking.id);
+        for (const p of participants) {
+          exportData.push({
+            BookingID: booking.bookingId,
+            Status: booking.status,
+            BookingDate: new Date(booking.createdAt).toLocaleDateString(),
+            TotalPrice: booking.totalPrice,
+            FullName: p.fullName,
+            Email: p.email,
+            Phone: p.phone,
+            RegistrationID: p.registrationId || "",
+            Stream: p.stream || ""
+          });
+        }
+      }
+      return exportData;
+    }),
     getById: protectedProcedure.input(z2.number()).query(async ({ ctx, input }) => {
       const booking = await getBookingById(input);
       if (!booking) throw new TRPCError3({ code: "NOT_FOUND" });
       if (booking.userId !== ctx.user.id && ctx.user.role !== "admin")
         throw new TRPCError3({ code: "FORBIDDEN" });
       return booking;
+    }),
+    uploadPaymentScreenshot: publicProcedure.input(z2.object({
+      bookingId: z2.string(),
+      screenshotUrl: z2.string()
+    })).mutation(async ({ input }) => {
+      const booking = await getBookingByBookingId(input.bookingId);
+      if (!booking) throw new TRPCError3({ code: "NOT_FOUND", message: "Booking not found" });
+      await updateBooking(booking.id, {
+        paymentScreenshot: input.screenshotUrl,
+        status: "pending_verification",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      return { success: true };
     }),
     getByBookingId: publicProcedure.input(z2.string()).query(async ({ input }) => {
       const booking = await getBookingByBookingId(input);
@@ -1586,8 +1666,10 @@ ${desc}
       const bookings = await getUserBookings(ctx.user.id);
       const allTickets = [];
       for (const booking of bookings) {
-        const tickets = await getBookingTickets(booking.id);
-        allTickets.push(...tickets);
+        if (booking.status === "confirmed") {
+          const tickets = await getBookingTickets(booking.id);
+          allTickets.push(...tickets);
+        }
       }
       return allTickets;
     }),
@@ -1618,6 +1700,32 @@ ${desc}
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       });
       return { success: true };
+    }),
+    getTodayScans: adminProcedure2.query(async ({ ctx }) => {
+      const allEvents = await getEventsByAdmin(ctx.user.id);
+      let allScans = [];
+      const today = /* @__PURE__ */ new Date();
+      today.setHours(0, 0, 0, 0);
+      for (const event of allEvents) {
+        const eventScans = await getEventScans(event.id);
+        const todayScans = eventScans.filter((s) => new Date(s.scannedAt) >= today);
+        for (const scan of todayScans) {
+          const ticket = await getTicketById(scan.ticketId);
+          let participantName = "Unknown";
+          if (ticket && ticket.bookingId) {
+            const participants = await getBookingParticipants(ticket.bookingId);
+            const p = participants.find((p2) => p2.id === ticket.participantId);
+            if (p) participantName = p.fullName || p.email || "Unknown";
+          }
+          allScans.push({
+            ...scan,
+            ticketCode: ticket?.ticketId || "Unknown",
+            participantName,
+            eventName: event.name
+          });
+        }
+      }
+      return allScans.sort((a, b) => new Date(b.scannedAt).getTime() - new Date(a.scannedAt).getTime());
     })
   }),
   // Payment routes
@@ -1681,10 +1789,11 @@ ${desc}
       for (const event of allEvents) {
         const eventBookings = await getEventBookings(event.id);
         const eventScans = await getEventScans(event.id);
-        totalRevenue += eventBookings.reduce((sum, b) => sum + parseFloat(b.totalPrice?.toString() || "0"), 0);
-        totalTicketsSold += eventBookings.reduce((sum, b) => sum + (b.quantity || 0), 0);
+        const confirmedBookings = eventBookings.filter((b) => b.status === "confirmed" || b.paymentStatus === "completed");
+        totalRevenue += confirmedBookings.reduce((sum, b) => sum + parseFloat(b.totalPrice?.toString() || "0"), 0);
+        totalTicketsSold += confirmedBookings.reduce((sum, b) => sum + (b.quantity || 0), 0);
         totalCheckIns += eventScans.length;
-        totalBookingsCount += eventBookings.length;
+        totalBookingsCount += confirmedBookings.length;
       }
       return {
         totalEvents: allEvents.length,
@@ -1693,6 +1802,31 @@ ${desc}
         totalCheckIns,
         totalBookings: totalBookingsCount
       };
+    })
+  }),
+  promoCodes: router({
+    getAll: adminProcedure2.query(async () => {
+      return getAllPromoCodes();
+    }),
+    create: adminProcedure2.input(z2.object({
+      code: z2.string().min(3),
+      discount_percentage: z2.number().min(1).max(100),
+      max_uses: z2.number().nullable().optional()
+    })).mutation(async ({ input }) => {
+      return insertPromoCode({
+        ...input,
+        uses: 0,
+        created_at: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }),
+    validate: protectedProcedure.input(z2.object({ code: z2.string() })).mutation(async ({ input }) => {
+      const promo = await getPromoCodeByCode(input.code);
+      if (!promo) throw new TRPCError3({ code: "NOT_FOUND", message: "Invalid promo code" });
+      const hasMaxUses = promo.max_uses !== null && promo.max_uses !== void 0;
+      if (hasMaxUses && promo.uses >= promo.max_uses) {
+        throw new TRPCError3({ code: "BAD_REQUEST", message: "Promo code limit reached" });
+      }
+      return promo;
     })
   })
 });
