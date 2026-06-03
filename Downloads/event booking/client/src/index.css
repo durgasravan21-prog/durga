@@ -1,0 +1,254 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap");
+
+@import "tailwindcss";
+
+@theme {
+  --color-background: hsl(0 0% 5%);
+  --color-foreground: hsl(0 0% 95%);
+  --color-card: hsl(0 0% 10%);
+  --color-card-foreground: hsl(0 0% 95%);
+  --color-popover: hsl(0 0% 10%);
+  --color-popover-foreground: hsl(0 0% 95%);
+  --color-muted: hsl(0 0% 30%);
+  --color-muted-foreground: hsl(0 0% 70%);
+  --color-accent: hsl(280 100% 50%);
+  --color-accent-foreground: hsl(0 0% 100%);
+  --color-destructive: hsl(0 84% 60%);
+  --color-destructive-foreground: hsl(0 0% 100%);
+  --color-border: hsl(0 0% 20%);
+  --color-input: hsl(0 0% 15%);
+  --color-ring: hsl(24 98% 50%);
+  --color-primary: hsl(24 98% 50%);
+  --color-primary-foreground: hsl(0 0% 100%);
+  --color-secondary: hsl(0 0% 15%);
+  --color-secondary-foreground: hsl(0 0% 95%);
+  --color-sidebar-background: hsl(0 0% 8%);
+  --color-sidebar-foreground: hsl(0 0% 90%);
+  --color-sidebar-primary: hsl(280 100% 50%);
+  --color-sidebar-primary-foreground: hsl(0 0% 100%);
+  --color-sidebar-accent: hsl(280 100% 20%);
+  --color-sidebar-accent-foreground: hsl(0 0% 95%);
+  --color-sidebar-border: hsl(0 0% 20%);
+  --color-sidebar-ring: hsl(280 100% 50%);
+  --color-chart-1: hsl(280 100% 50%);
+  --color-chart-2: hsl(200 100% 50%);
+  --color-chart-3: hsl(180 100% 50%);
+  --color-chart-4: hsl(320 100% 50%);
+  --color-chart-5: hsl(120 100% 50%);
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
+:root {
+  /* LPU colors for theme */
+  --neon-purple: 24 98% 50%; /* Orange */
+  --neon-blue: 210 100% 50%;
+  --neon-cyan: 190 100% 50%;
+  --neon-pink: 12 100% 50%;
+  --neon-green: 120 100% 50%;
+  --radius: 0.5rem;
+}
+
+* {
+  @apply border-border;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: "Inter", sans-serif;
+}
+
+a,
+button,
+[role="button"],
+input,
+select,
+textarea {
+  cursor: pointer;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: "Space Mono", monospace;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.container {
+  @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+}
+
+/* Neon glow effects */
+.neon-glow {
+  text-shadow:
+    0 0 10px hsl(var(--neon-purple)),
+    0 0 20px hsl(var(--neon-purple));
+}
+
+.neon-glow-blue {
+  text-shadow:
+    0 0 10px hsl(var(--neon-blue)),
+    0 0 20px hsl(var(--neon-blue));
+}
+
+.neon-glow-cyan {
+  text-shadow:
+    0 0 10px hsl(var(--neon-cyan)),
+    0 0 20px hsl(var(--neon-cyan));
+}
+
+.neon-glow-pink {
+  text-shadow:
+    0 0 10px hsl(var(--neon-pink)),
+    0 0 20px hsl(var(--neon-pink));
+}
+
+.neon-border {
+  border: 1px solid hsl(var(--neon-purple));
+  box-shadow:
+    0 0 10px hsl(var(--neon-purple)),
+    inset 0 0 10px rgba(168, 85, 247, 0.1);
+}
+
+.neon-border-blue {
+  border: 1px solid hsl(var(--neon-blue));
+  box-shadow:
+    0 0 10px hsl(var(--neon-blue)),
+    inset 0 0 10px rgba(59, 130, 246, 0.1);
+}
+
+.neon-border-cyan {
+  border: 1px solid hsl(var(--neon-cyan));
+  box-shadow:
+    0 0 10px hsl(var(--neon-cyan)),
+    inset 0 0 10px rgba(34, 211, 238, 0.1);
+}
+
+/* Glassmorphism effect */
+.glass {
+  @apply rounded-lg border border-white/10 bg-white/5 backdrop-blur-md;
+}
+
+.glass-dark {
+  @apply rounded-lg border border-white/5 bg-black/40 backdrop-blur-lg;
+}
+
+/* Animated gradient background */
+.gradient-animate {
+  background: linear-gradient(
+    -45deg,
+    hsl(var(--neon-purple)),
+    hsl(var(--neon-blue)),
+    hsl(var(--neon-cyan)),
+    hsl(var(--neon-pink))
+  );
+  background-size: 400% 400%;
+  animation: gradient 15s ease infinite;
+}
+
+@keyframes gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* Smooth transitions */
+@media (prefers-reduced-motion: no-preference) {
+  a,
+  button {
+    transition: all 0.3s ease-out;
+  }
+}
+
+/* Hover effects */
+button:active,
+a:active {
+  @apply scale-95;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+::-webkit-scrollbar-track {
+  background-color: var(--color-background);
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: var(--color-muted);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-muted-foreground);
+}
+
+/* Component classes */
+.btn-neon {
+  @apply rounded-lg border border-white/20 bg-gradient-to-r from-purple-600 to-blue-600 px-6 py-2 font-semibold text-white shadow-lg hover:from-purple-500 hover:to-blue-500;
+  transition: all 0.3s ease-out;
+}
+.btn-neon:hover {
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.5);
+}
+
+.btn-neon-outline {
+  @apply rounded-lg px-6 py-2 font-semibold text-white;
+  border: 1px solid hsl(var(--neon-purple));
+  box-shadow:
+    0 0 10px hsl(var(--neon-purple)),
+    inset 0 0 10px rgba(168, 85, 247, 0.1);
+  transition: all 0.3s ease-out;
+}
+.btn-neon-outline:hover {
+  background-color: rgba(147, 51, 234, 0.1);
+}
+
+.card-neon {
+  @apply rounded-xl border border-purple-500/30 p-6 shadow-lg;
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+  transition: all 0.3s ease-out;
+}
+.card-neon:hover {
+  border-color: rgba(168, 85, 247, 0.6);
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.3);
+}
+
+.text-neon {
+  @apply bg-gradient-to-r from-purple-400 via-pink-400 to-blue-400 bg-clip-text text-transparent;
+}
+
+.hero-section {
+  @apply relative min-h-screen overflow-hidden bg-black pt-20;
+}
+
+.hero-gradient {
+  @apply absolute inset-0 bg-gradient-to-br from-purple-900/20 via-black to-blue-900/20;
+}
+
+.hero-content {
+  @apply relative z-10 mx-auto max-w-6xl px-4 py-32 text-center;
+}
+
+.section-padding {
+  @apply py-16 sm:py-24 lg:py-32;
+}
+
+.grid-responsive {
+  @apply grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4;
+}
